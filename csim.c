@@ -1,16 +1,4 @@
-/*
- * csim.c - Cache Lab Part A.
- *
- * Complete access_cache() so the simulator matches the supplied csim-ref.
- *     ./csim [-hv] -s <s> -E <E> -b <b> -t <tracefile>
- *
- * The cache has S = 2^s sets, E lines per set and B = 2^b byte blocks.
- * Replacement is LRU. Assume each access stays within one block.
- * The template parses arguments, allocates and frees the cache, and reads
- * the trace. Replay skips instruction loads (I) and treats a modify (M)
- * as two accesses to the same address. printSummary() prints the totals
- * and writes them to .csim_results.
- */
+
 
 #include <errno.h>
 #include <getopt.h>
@@ -23,16 +11,16 @@
 typedef struct {
     int valid;
     uint64_t tag;
-    uint64_t last_used;   /* larger means more recently used */
+    uint64_t last_used;
 } line_t;
 
 static int s = -1, E = -1, b = -1, verbose = 0;
-/* Set i occupies E consecutive lines starting at cache[(size_t)i * E]. */
+
 static line_t *cache = NULL;
 static uint64_t tick = 0;
 static int hits = 0, misses = 0, evictions = 0;
 
-/* usage - print the help message */
+
 static void usage(const char *prog)
 {
     printf("Usage: %s [-hv] -s <num> -E <num> -b <num> -t <file>\n", prog);
@@ -48,21 +36,37 @@ static void usage(const char *prog)
     printf("  linux>  %s -v -s 8 -E 2 -b 4 -t traces/yi.trace\n", prog);
 }
 
-/*
- * TODO: Simulate one data access at addr.
- * Extract the set index and tag, then update the cache state and counters
- * for a hit, a miss, or a miss with an LRU eviction. An eviction also counts
- * as a miss. Handle s == 0 and s + b == 64 without shifting by 64 bits.
- * If verbose is set, append " hit", " miss", or " miss eviction" without
- * a newline. replay() prints the trace entry and the trailing newline.
- */
-static void access_cache(uint64_t addr)
-{
-    (void)addr;
-    (void)tick;
+static void access_cache(uint64_t addr){
+	uint64_t block=b==64?0:addr>>b;
+	size_t idx=block&(((size_t)1<<s)-1);
+	uint64_t tag=block>>s;
+	line_t *set=cache+idx*E;
+	int empty=-1,lru=-1;
+	tick++;
+	for(int i=0;i<E;i++){
+		if(!set[i].valid){
+			if(empty<0) empty=i;
+			continue;
+		}
+		if(set[i].tag==tag){
+			hits++;
+			set[i].last_used=tick;
+			if(verbose) printf(" hit");
+			return;
+		}
+		if(lru<0||set[i].last_used<set[lru].last_used) lru=i;
+	}
+	misses++;
+	if(verbose) printf(" miss");
+	if(empty<0){
+		evictions++;
+		if(verbose) printf(" eviction");
+		empty=lru;
+	}
+	set[empty]=(line_t){.valid=1,.tag=tag,.last_used=tick};
 }
 
-/* replay - run every data access in the trace through the cache */
+
 static void replay(FILE *fp)
 {
     char line[256];
